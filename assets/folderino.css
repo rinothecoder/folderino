@@ -35,7 +35,7 @@
 .folderino-tree li{margin:0}
 .folderino-special{padding:0 0 8px;border-bottom:1px solid var(--folderino-border)}
 .folderino-folders{padding:8px 0}
-.folderino-row{display:flex;align-items:center;gap:8px;min-height:36px;margin:1px 8px;padding:0 4px 0 calc(8px + var(--folderino-depth,0) * 16px);border-radius:6px;color:var(--folderino-ink);cursor:pointer;user-select:none}
+.folderino-row{display:flex;align-items:center;gap:8px;min-height:36px;margin:1px 8px;padding:0 12px 0 calc(8px + var(--folderino-depth,0) * 16px);border-radius:6px;color:var(--folderino-ink);cursor:pointer;user-select:none}
 .folderino-row:hover{background:var(--folderino-subtle)}
 .folderino-row:focus-visible{outline-offset:-2px}
 .folderino-row.is-current{background:color-mix(in srgb,var(--folderino-accent) 10%,transparent);color:var(--folderino-accent-text);font-weight:600}
@@ -97,3 +97,16 @@ body.folderino-is-dragging,body.folderino-is-dragging *{cursor:grabbing!importan
 	.folderino-actions{display:inline-flex}
 	.folderino-count{display:none}
 }
+
+/* Media usage block: used and unused files, Rescan with a spinner while it checks. */
+.folderino-usage{padding:8px 0 4px;border-top:1px solid var(--folderino-border)}
+.folderino-usage-head{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:4px 16px 8px}
+.folderino-usage-head h3{margin:0;font-size:14px;font-weight:600;line-height:1.3;color:var(--folderino-ink)}
+.folderino-rescan{width:28px;height:28px}
+.folderino-rescan:disabled{cursor:default;opacity:1}
+.folderino-usage-list{padding:0 0 4px}
+.folderino-usage-note{margin:0;padding:4px 16px 8px;font-size:12px;line-height:1.4;color:var(--folderino-muted)}
+.folderino-usage.is-scanning .folderino-rescan svg{animation:folderino-spin 1s linear infinite}
+@keyframes folderino-spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.folderino-usage.is-scanning .folderino-rescan svg{animation:none;opacity:.5}}
+.folderino-row.folderino-urow:hover .folderino-count,.folderino-row.folderino-urow:focus-within .folderino-count{display:block}

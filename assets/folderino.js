@@ -16,7 +16,11 @@
 		browser: null,   // the Media Library grid (AttachmentsBrowser view)
 		hover: null,     // sidebar row under the pointer while dragging
 		msgTimer: null,
-		collapsed: loadCollapsed()
+		collapsed: loadCollapsed(),
+		usage: String(RDB.usageCurrent || ''), // 'used', 'unused' or ''
+		usageInfo: null, // { scanned, used, unused, ago, stale, running }
+		scanning: false,
+		percent: 0
 	};
 	RDB.uploadFolder = 0; // Folder that new uploads go into (0 = none)
 
@@ -178,6 +182,10 @@
 		mountSidebar();
 		renderSidebar();
 		bindSidebarEvents();
+		if (RDB.screen === 'grid') { state.usage = ''; }
+		bindUsage();
+		renderUsage();
+		loadUsage();
 		if (RDB.screen === 'grid') { initGridDrag(); } else { initListDrag(); }
 
 		if (wp.Uploader && wp.Uploader.queue) {
@@ -227,6 +235,9 @@
 		expand: '<path d="M3 5v14"/><path d="M21 12H7"/><path d="m15 18 6-6-6-6"/>',
 		plus: '<path d="M12 5v14M5 12h14"/>',
 		edit: '<path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>',
+		refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+		check: '<circle cx="12" cy="12" r="9"/><path d="m9 12 2 2 4-4"/>',
+		minus: '<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>',
 		trash: '<path d="M3 6h18"/><path d="M8 6V4h8v2"/><path d="M19 6l-1 14H6L5 6"/>'
 	};
 	function icon(name) {
@@ -257,6 +268,7 @@
 			'<ul class="folderino-tree folderino-special"></ul>',
 			'<ul class="folderino-tree folderino-folders"></ul>',
 			$msg,
+			usageBlock(),
 			$('<p class="folderino-hint">').text(i18n.hint)
 		);
 		$wrap.before($layout);
@@ -385,7 +397,8 @@
 		if (!state.browser) { return; }
 		state.browser.collection.props.set({
 			folderino_folder: state.current === 'all' ? null : state.current,
-			folderino_rev: state.rev
+			folderino_rev: state.rev,
+			folderino_usage: state.usage || null
 		});
 	}
 
@@ -570,6 +583,123 @@
 				notify(msg, true);
 			});
 		});
+	}
+
+	/* ---------- D2. Media usage: used and unused files ---------- */
+
+	function usageRow(mode, iconName) {
+		return $('<div class="folderino-row folderino-urow" role="button" tabindex="0">').attr('data-usage', mode).append(
+			$('<span class="folderino-icon" aria-hidden="true">').html(icon(iconName)),
+			$('<span class="folderino-name">').text(mode === 'used' ? i18n.usedFiles : i18n.unusedFiles),
+			$('<span class="folderino-count">')
+		);
+	}
+
+	function usageBlock() {
+		return $('<div class="folderino-usage">').append(
+			$('<div class="folderino-usage-head">').append(
+				$('<h3>').text(i18n.usageTitle),
+				$('<button type="button" class="folderino-iconbtn folderino-rescan">').attr({ 'aria-label': i18n.rescan, title: i18n.rescan }).html(icon('refresh'))
+			),
+			$('<ul class="folderino-tree folderino-usage-list">').append(
+				$('<li>').append(usageRow('used', 'check')),
+				$('<li>').append(usageRow('unused', 'minus'))
+			),
+			$('<p class="folderino-usage-note" aria-live="polite">')
+		);
+	}
+
+	// Counts, the active filter, the spinner and the status line.
+	function renderUsage() {
+		var u = state.usageInfo;
+		var $box = $('#folderino-sidebar .folderino-usage');
+		if (!$box.length) { return; }
+		$box.find('.folderino-urow').each(function () {
+			var mode = $(this).attr('data-usage');
+			var on = state.usage === mode;
+			$(this).toggleClass('is-current', on).attr('aria-pressed', on ? 'true' : 'false')
+				.find('.folderino-count').text(u && u.scanned ? u[mode] : '');
+		});
+		$box.toggleClass('is-scanning', state.scanning);
+		$box.find('.folderino-rescan').prop('disabled', state.scanning);
+		var note = i18n.notScanned;
+		if (state.scanning) {
+			note = i18n.scanning.replace('%d', state.percent);
+		} else if (u && u.scanned) {
+			note = i18n.checkedAgo.replace('%s', u.ago);
+		}
+		// Screen readers hear the result, not every percentage step.
+		$box.find('.folderino-usage-note').attr('aria-live', state.scanning ? 'off' : 'polite').text(note);
+	}
+
+	// Click "Used" or "Unused" to filter the library; click again to clear.
+	function setUsage(mode) {
+		state.usage = state.usage === mode ? '' : mode;
+		if (RDB.screen === 'list') {
+			var url = new URL(window.location.href);
+			url.searchParams.delete('paged');
+			if (state.usage) { url.searchParams.set('folderino_usage', state.usage); } else { url.searchParams.delete('folderino_usage'); }
+			window.location.href = url.toString();
+			return;
+		}
+		renderUsage();
+		requery();
+	}
+
+	function bindUsage() {
+		var $side = $('#folderino-sidebar');
+		$side.on('click', '.folderino-urow', function () {
+			setUsage($(this).attr('data-usage'));
+		});
+		$side.on('keydown', '.folderino-urow', function (e) {
+			if (e.key === 'Enter' || e.key === ' ') {
+				e.preventDefault();
+				setUsage($(this).attr('data-usage'));
+			}
+		});
+		$side.on('click', '.folderino-rescan', function (e) {
+			e.preventDefault();
+			runScan();
+		});
+	}
+
+	// On every visit: ask for the counts (cheap). If something changed since the last scan,
+	// scan again quietly in the background. The spinner shows it is busy.
+	function loadUsage() {
+		ajax('folderino_usage_status').then(function (data) {
+			state.usageInfo = data.usage;
+			renderUsage();
+			if ((!data.usage.scanned || data.usage.stale) && !data.usage.running) { runScan(); }
+		}, function () {});
+	}
+
+	// One small request at a time with a short pause between them, so the editor stays fast.
+	function runScan() {
+		if (state.scanning) { return; }
+		state.scanning = true;
+		state.percent = 0;
+		renderUsage();
+		var first = true;
+		(function step() {
+			ajax('folderino_usage_step', { start: first ? 1 : 0 }).then(function (data) {
+				first = false;
+				if (data.done) {
+					state.scanning = false;
+					state.usageInfo = data.usage;
+					state.rev++;
+					renderUsage();
+					if (state.usage && RDB.screen === 'grid') { requery(); }
+					return;
+				}
+				state.percent = data.percent;
+				renderUsage();
+				setTimeout(step, 150);
+			}, function (msg) {
+				state.scanning = false;
+				renderUsage();
+				notify(msg, true);
+			});
+		})();
 	}
 
 	/* ---------- E. Drag and drop ---------- */

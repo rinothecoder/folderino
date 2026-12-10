@@ -59,6 +59,7 @@ function folderino_enqueue_assets() {
 		'nonce'     => wp_create_nonce( 'folderino_nonce' ),
 		'isLibrary' => $is_library,
 		'current'   => $current,
+		'usageCurrent' => ( isset( $_GET['folderino_usage'] ) && is_scalar( $_GET['folderino_usage'] ) && in_array( sanitize_key( wp_unslash( $_GET['folderino_usage'] ) ), array( 'used', 'unused' ), true ) ) ? sanitize_key( wp_unslash( $_GET['folderino_usage'] ) ) : '', // phpcs:ignore WordPress.Security.NonceVerification
 		'tree'      => folderino_get_tree(),
 		'i18n'      => array(
 			'folders'       => __( 'Folders', 'folderino' ),
@@ -78,6 +79,15 @@ function folderino_enqueue_assets() {
 			/* translators: %d: number of files */
 			'moveMany'      => __( 'Move %d files', 'folderino' ),
 			'error'         => __( 'Something went wrong. Please try again.', 'folderino' ),
+			'usageTitle'    => __( 'Media usage', 'folderino' ),
+			'usedFiles'     => __( 'Used files', 'folderino' ),
+			'unusedFiles'   => __( 'Unused files', 'folderino' ),
+			'rescan'        => __( 'Rescan', 'folderino' ),
+			/* translators: %d: percentage done */
+			'scanning'      => __( 'Checking files... %d%', 'folderino' ),
+			'notScanned'    => __( 'Not checked yet.', 'folderino' ),
+			/* translators: %s: a time, for example "5 minutes" */
+			'checkedAgo'    => __( 'Checked %s ago.', 'folderino' ),
 			'allFolders'    => __( 'All folders', 'folderino' ),
 			'filterLabel'   => __( 'Filter by folder', 'folderino' ),
 			'toggle'        => __( 'Show or hide subfolders', 'folderino' ),

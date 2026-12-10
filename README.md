@@ -13,6 +13,7 @@ Folders are terms in a private, hierarchical taxonomy (`folderino_folder`) attac
 - Drag files onto folders, drag folders to reorder or nest
 - Folder dropdown in every media modal, also in the Bricks builder
 - Uploads go into the open folder
+- Media usage: used and unused files, a quiet background check, and a Used in list on each file
 
 ## Coming from the old snippet
 
