@@ -2,7 +2,7 @@
 /**
  * Folderino. Media usage: which files are used somewhere, and where.
  *
- * A scan reads posts, post meta and options in small batches, finds the files they use
+ * A scan reads posts, post meta, term meta, theme files and options in small batches, finds the files they use
  * (by file name, by attachment ID, and by ACF image fields) and stamps each used file
  * with the scan token. A file is "used" when its stamp matches the last finished scan.
  * Nothing is ever deleted by this code.
@@ -195,7 +195,7 @@ function folderino_usage_ints( $value ) {
 }
 
 /** Attachment IDs that a piece of text (content, meta value, option) uses. */
-function folderino_usage_extract( $text, $maps ) {
+function folderino_usage_extract( $text, $maps, $names_only = false ) {
 	$found = array();
 	if ( ! is_string( $text ) || '' === $text ) {
 		return $found;
@@ -218,6 +218,10 @@ function folderino_usage_extract( $text, $maps ) {
 				}
 			}
 		}
+	}
+
+	if ( $names_only ) {
+		return array_values( $found );
 	}
 
 	// 2. Attachment IDs: wp-image-12, "id":12, "mediaId":12, "id":"12", "ids":[1,2], ids="1,2".
@@ -251,6 +255,39 @@ function folderino_usage_extract( $text, $maps ) {
 	return array_values( $found );
 }
 
+/**
+ * Text files of the active theme (and its parent theme) that can hold file URLs,
+ * such as a background image in style.css or a hard-coded image in a template.
+ */
+function folderino_usage_theme_files() {
+	$files = array();
+	$roots = array_unique( array( get_stylesheet_directory(), get_template_directory() ) );
+	foreach ( $roots as $root ) {
+		if ( ! $root || ! is_dir( $root ) ) {
+			continue;
+		}
+		try {
+			$it = new RecursiveIteratorIterator( new RecursiveDirectoryIterator( $root, FilesystemIterator::SKIP_DOTS ) );
+		} catch ( Exception $e ) {
+			continue;
+		}
+		foreach ( $it as $file ) {
+			$path = wp_normalize_path( $file->getPathname() );
+			if ( ! $file->isFile() || preg_match( '#/(?:node_modules|vendor|[.]git)/#', $path ) ) {
+				continue;
+			}
+			if ( ! preg_match( '#[.](?:css|scss|less|php|html|json|js)$#i', $path ) || $file->getSize() > MB_IN_BYTES ) {
+				continue;
+			}
+			$files[] = $path;
+			if ( count( $files ) >= 3000 ) {
+				break 2;
+			}
+		}
+	}
+	return $files;
+}
+
 /** Start a scan: list every attachment once, so batches can look files up fast. */
 function folderino_usage_begin() {
 	global $wpdb;
@@ -272,8 +309,9 @@ function folderino_usage_begin() {
 	update_option(
 		'folderino_scan_map',
 		array(
-			'map' => $map,
-			'ids' => $ids,
+			'map'   => $map,
+			'ids'   => $ids,
+			'files' => folderino_usage_theme_files(),
 		),
 		false
 	);
@@ -285,6 +323,7 @@ function folderino_usage_begin() {
 		'touched'   => time(),
 		'posts_max' => (int) $wpdb->get_var( "SELECT MAX(ID) FROM {$wpdb->posts}" ),
 		'meta_max'  => (int) $wpdb->get_var( "SELECT MAX(meta_id) FROM {$wpdb->postmeta}" ),
+		'terms_max' => (int) $wpdb->get_var( "SELECT MAX(meta_id) FROM {$wpdb->termmeta}" ),
 		'opts_max'  => (int) $wpdb->get_var( "SELECT MAX(option_id) FROM {$wpdb->options}" ),
 	);
 	// phpcs:enable
@@ -337,7 +376,7 @@ function folderino_usage_batch( $state ) {
 			)
 		);
 		if ( ! $rows ) {
-			$state['phase']  = 'options';
+			$state['phase']  = 'terms';
 			$state['cursor'] = 0;
 		}
 		$cands = array();
@@ -388,6 +427,92 @@ function folderino_usage_batch( $state ) {
 						}
 					}
 				}
+			}
+		}
+	} elseif ( 'terms' === $state['phase'] ) {
+		// Term meta: category and tag images (WooCommerce thumbnail_id, ACF image fields on terms, URLs).
+		$rows = $wpdb->get_results(
+			$wpdb->prepare(
+				"SELECT meta_id, term_id, meta_key, meta_value FROM {$wpdb->termmeta} WHERE meta_id > %d AND ( meta_value LIKE %s OR meta_value LIKE %s OR meta_key = 'thumbnail_id' OR ( LEFT(meta_key,1) <> '_' AND ( meta_value LIKE %s OR meta_value REGEXP '^[0-9]+(,[0-9]+)*$' ) ) ) ORDER BY meta_id ASC LIMIT 100",
+				$cursor,
+				$like,
+				'%' . $wpdb->esc_like( '"id"' ) . '%',
+				'a:%'
+			)
+		);
+		if ( ! $rows ) {
+			$state['phase']  = 'files';
+			$state['cursor'] = 0;
+		}
+		$cands = array();
+		foreach ( (array) $rows as $row ) {
+			$state['cursor'] = (int) $row->meta_id;
+			$src             = 't' . (int) $row->term_id;
+			$key             = (string) $row->meta_key;
+			$val             = (string) $row->meta_value;
+			if ( 'thumbnail_id' === $key ) {
+				$id = (int) $val;
+				if ( isset( $maps['ids'][ $id ] ) ) {
+					$hits[ $id ][ $src ] = 1;
+				}
+				continue;
+			}
+			foreach ( folderino_usage_extract( $val, $maps ) as $id ) {
+				$hits[ $id ][ $src ] = 1;
+			}
+			if ( '' !== $key && '_' !== $key[0] && ( 'a:' === substr( $val, 0, 2 ) || preg_match( '/^[0-9]+(,[0-9]+)*$/', $val ) ) ) {
+				$cands[] = array( (int) $row->term_id, $key, $val );
+			}
+		}
+		// Same ACF rule as for posts: a number counts only when the term stores the "field_..." reference for that key.
+		if ( $cands ) {
+			$cterm = array();
+			$ckeys = array();
+			foreach ( $cands as $c ) {
+				$cterm[ $c[0] ]        = 1;
+				$ckeys[ '_' . $c[1] ] = 1;
+			}
+			$args = array_merge( array( $wpdb->esc_like( 'field_' ) . '%' ), array_keys( $ckeys ) );
+			$refs = $wpdb->get_results(
+				$wpdb->prepare(
+					"SELECT term_id, meta_key FROM {$wpdb->termmeta} WHERE meta_value LIKE %s AND term_id IN (" . implode( ',', array_map( 'intval', array_keys( $cterm ) ) ) . ') AND meta_key IN (' . implode( ',', array_fill( 0, count( $ckeys ), '%s' ) ) . ')',
+					$args
+				)
+			);
+			$ok = array();
+			foreach ( (array) $refs as $r ) {
+				$ok[ $r->term_id . '|' . $r->meta_key ] = 1;
+			}
+			foreach ( $cands as $c ) {
+				if ( isset( $ok[ $c[0] . '|_' . $c[1] ] ) ) {
+					foreach ( folderino_usage_ints( $c[2] ) as $id ) {
+						if ( isset( $maps['ids'][ $id ] ) ) {
+							$hits[ $id ][ 't' . $c[0] ] = 1;
+						}
+					}
+				}
+			}
+		}
+	} elseif ( 'files' === $state['phase'] ) {
+		// Theme files: only real file URLs count here, never bare numbers.
+		$files = ( isset( $maps['files'] ) && is_array( $maps['files'] ) ) ? $maps['files'] : array();
+		$slice = array_slice( $files, $cursor, 25 );
+		if ( ! $slice ) {
+			$state['phase']  = 'options';
+			$state['cursor'] = 0;
+		} else {
+			$state['cursor'] = $cursor + count( $slice );
+		}
+		$root = trailingslashit( wp_normalize_path( get_theme_root() ) );
+		$seg  = folderino_usage_segment() . '/';
+		foreach ( $slice as $path ) {
+			$text = is_readable( $path ) ? (string) file_get_contents( $path ) : ''; // phpcs:ignore WordPress.WP.AlternativeFunctions.file_get_contents_file_get_contents
+			if ( '' === $text || false === stripos( $text, $seg ) ) {
+				continue;
+			}
+			$src = 'f:' . ( 0 === strpos( $path, $root ) ? substr( $path, strlen( $root ) ) : basename( $path ) );
+			foreach ( folderino_usage_extract( $text, $maps, true ) as $id ) {
+				$hits[ $id ][ $src ] = 1;
 			}
 		}
 	} else {
@@ -455,11 +580,17 @@ function folderino_usage_percent( $state ) {
 	$c = (int) $state['cursor'];
 	switch ( $state['phase'] ) {
 		case 'posts':
-			return (int) round( 35 * min( 1, $c / max( 1, (int) $state['posts_max'] ) ) );
+			return (int) round( 30 * min( 1, $c / max( 1, (int) $state['posts_max'] ) ) );
 		case 'meta':
-			return 35 + (int) round( 55 * min( 1, $c / max( 1, (int) $state['meta_max'] ) ) );
+			return 30 + (int) round( 45 * min( 1, $c / max( 1, (int) $state['meta_max'] ) ) );
+		case 'terms':
+			return 75 + (int) round( 7 * min( 1, $c / max( 1, isset( $state['terms_max'] ) ? (int) $state['terms_max'] : 1 ) ) );
+		case 'files':
+			$maps  = get_option( 'folderino_scan_map' );
+			$total = ( is_array( $maps ) && isset( $maps['files'] ) && is_array( $maps['files'] ) ) ? count( $maps['files'] ) : 0;
+			return 82 + (int) round( 10 * min( 1, $c / max( 1, $total ) ) );
 		case 'options':
-			return 90 + (int) round( 9 * min( 1, $c / max( 1, (int) $state['opts_max'] ) ) );
+			return 92 + (int) round( 7 * min( 1, $c / max( 1, (int) $state['opts_max'] ) ) );
 	}
 	return 100;
 }
@@ -542,6 +673,17 @@ function folderino_usage_field( $fields, $post ) {
 					$text .= ' <span style="color:#646970">(' . esc_html( strtolower( $obj->label ) ) . ')</span>';
 				}
 				$items[] = $text;
+			} elseif ( 't' === $src[0] && ctype_digit( substr( $src, 1 ) ) ) {
+				$term = get_term( (int) substr( $src, 1 ) );
+				if ( $term && ! is_wp_error( $term ) ) {
+					$tax     = get_taxonomy( $term->taxonomy );
+					$label   = ( $tax ? $tax->labels->singular_name . ': ' : '' ) . $term->name;
+					$link    = get_edit_term_link( $term, $term->taxonomy );
+					$items[] = $link ? '<a href="' . esc_url( $link ) . '" target="_blank" rel="noopener">' . esc_html( $label ) . '</a>' : esc_html( $label );
+				}
+			} elseif ( 0 === strpos( $src, 'f:' ) ) {
+				/* translators: %s: theme file path, like my-theme/style.css */
+				$items[] = esc_html( sprintf( __( 'Theme file: %s', 'folderino' ), substr( $src, 2 ) ) );
 			} elseif ( 0 === strpos( $src, 'o:' ) ) {
 				/* translators: %s: option name */
 				$items[] = esc_html( sprintf( __( 'Site setting: %s', 'folderino' ), substr( $src, 2 ) ) );

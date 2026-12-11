@@ -4,7 +4,7 @@ Tags: media library, folders, media folders, organize, drag and drop
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.5
+Stable tag: 1.0.6
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,11 @@ Folders are virtual. A file is only linked to a folder, so no file in wp-content
 2. Open Media > Library. The folder sidebar is on the left.
 
 == Changelog ==
+
+= 1.0.6 =
+* New: the media usage check also looks in the files of your active theme and parent theme (CSS, PHP, JS, JSON and HTML).
+* New: category and tag images count as used.
+* "Used in" now also lists theme files and categories.
 
 = 1.0.5 =
 * New: Media usage block in the sidebar. See which files are used and which are not, with a quiet background check when you open the Media Library and a Rescan button.
