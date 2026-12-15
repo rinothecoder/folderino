@@ -81,7 +81,8 @@ function folderino_enqueue_assets() {
 			'error'         => __( 'Something went wrong. Please try again.', 'folderino' ),
 			'usageTitle'    => __( 'Media usage', 'folderino' ),
 			'usedFiles'     => __( 'Used files', 'folderino' ),
-			'unusedFiles'   => __( 'Unused files', 'folderino' ),
+			'unusedFiles'   => __( 'Probably unused', 'folderino' ),
+			'renderFailed'  => __( 'The site could not open its own pages, so images that only show up on the live site may be missing from this check.', 'folderino' ),
 			'rescan'        => __( 'Rescan', 'folderino' ),
 			/* translators: %d: percentage done */
 			'scanning'      => __( 'Checking files... %d%', 'folderino' ),

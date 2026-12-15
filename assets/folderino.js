@@ -627,6 +627,7 @@
 			note = i18n.scanning.replace('%d', state.percent);
 		} else if (u && u.scanned) {
 			note = i18n.checkedAgo.replace('%s', u.ago);
+			if (u.render === 'failed' && i18n.renderFailed) { note += ' ' + i18n.renderFailed; }
 		}
 		// Screen readers hear the result, not every percentage step.
 		$box.find('.folderino-usage-note').attr('aria-live', state.scanning ? 'off' : 'polite').text(note);

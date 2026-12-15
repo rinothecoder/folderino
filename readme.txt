@@ -4,7 +4,7 @@ Tags: media library, folders, media folders, organize, drag and drop
 Requires at least: 6.4
 Tested up to: 7.2
 Requires PHP: 7.4
-Stable tag: 1.0.6
+Stable tag: 1.0.7
 License: GPL-2.0-or-later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -29,6 +29,12 @@ Folders are virtual. A file is only linked to a folder, so no file in wp-content
 2. Open Media > Library. The folder sidebar is on the left.
 
 == Changelog ==
+
+= 1.0.7 =
+* Improved: the media usage check no longer depends on support for specific plugins or page builders. It reads every database table of the site, your theme files, files in uploads (like page builder CSS) and your pages as visitors see them.
+* Fixed: background images, gallery images, profile photos and images set in builders or theme options could show up as unused.
+* Files that look unused are now labelled "Probably unused". Folderino never deletes anything.
+* A note appears when the site can't open its own pages, so you know the check may have missed something.
 
 = 1.0.6 =
 * New: the media usage check also looks in the files of your active theme and parent theme (CSS, PHP, JS, JSON and HTML).
